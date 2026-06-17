@@ -1,0 +1,39 @@
+# 爱直播 Windows 桌面程序 - Python 依赖
+# Python 3.10+
+
+# ---- 桌面 GUI（pywebview：轻量级 WebView 窗口）----
+pywebview>=5.0
+
+# ---- 系统托盘（pystray）----
+pystray>=1.9.0
+Pillow>=10.0.0
+
+# ---- 后端核心服务（复用 aizhibo_service）----
+fastapi>=0.100.0
+uvicorn[standard]>=0.23.0
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# ---- 数据库 ----
+sqlalchemy>=2.0.0
+pymysql>=1.1.0
+
+# ---- 抓包嗅探（拦截视频号真实拉流地址）----
+mitmproxy>=10.0.0
+
+# ---- 工具 ----
+loguru>=0.7.0
+httpx>=0.24.0
+python-jose[cryptography]>=3.3.0  # JWT 支持
+
+# ---- ASR（本地 Faster-Whisper）----
+# faster-whisper>=0.10.0  # 需要时启用
+
+# ---- AI 分析 ----
+# openai>=1.0.0           # DeepSeek 兼容 OpenAI SDK
+
+# ---- 微信视频号网页版（Playwright 模拟登录/搜索）----
+playwright>=1.40.0       # 视频号网页版登录 & 搜索
+
+# ---- 打包工具 ----
+pyinstaller>=6.0.0

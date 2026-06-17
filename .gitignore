@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.spec.bak
+*.egg
+
+# 前端构建产物（太大，不提交）
+web/assets/
+
+# 数据目录
+data/
+*.db
+*.db-journal
+
+# 环境变量
+.env
+config.json
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# 系统文件
+.DS_Store
+Thumbs.db
