@@ -23,6 +23,67 @@ from pathlib import Path
 from typing import Optional
 
 # ---------------------------------------------------------------------------
+# 日志文件（打包后无控制台，所有输出写入日志文件）
+# ---------------------------------------------------------------------------
+def _setup_logging():
+    """将 stdout/stderr 重定向到日志文件（打包后无控制台窗口）"""
+    import datetime
+    if getattr(sys, "frozen", False):
+        # 打包后：日志写到 exe 同级目录的 logs/ 下
+        exe_dir = os.path.dirname(sys.executable)
+        log_dir = os.path.join(exe_dir, "logs")
+    else:
+        # 开发环境：写到项目根目录的 logs/ 下
+        log_dir = os.path.join(os.path.abspath(os.path.dirname(__file__)), "logs")
+
+    os.makedirs(log_dir, exist_ok=True)
+    log_file = os.path.join(
+        log_dir,
+        f"aizhibo_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+    )
+
+    # 保存原始 stdout/stderr
+    _original_stdout = sys.stdout
+    _original_stderr = sys.stderr
+
+    # 重定向到日志文件（同时保留控制台输出）
+    log_f = open(log_file, "w", encoding="utf-8", buffering=1)
+    sys.stdout = log_f
+    sys.stderr = log_f
+
+    # 同时输出到原始控制台（开发环境）
+    if not getattr(sys, "frozen", False):
+        sys.stdout = _Tee(_original_stdout, log_f)
+        sys.stderr = _Tee(_original_stderr, log_f)
+
+    print(f"[Log] 日志文件：{log_file}")
+    return log_file
+
+
+class _Tee:
+    """将输出同时写到两个流（控制台 + 文件）"""
+    def __init__(self, *streams):
+        self._streams = streams
+
+    def write(self, data):
+        for s in self._streams:
+            try:
+                s.write(data)
+            except Exception:
+                pass
+
+    def flush(self):
+        for s in self._streams:
+            try:
+                s.flush()
+            except Exception:
+                pass
+
+
+# 启动日志（必须在最前面，以便捕获后续所有输出）
+_log_file = _setup_logging()
+
+# ---------------------------------------------------------------------------
 # 路径兼容：兼容开发环境和 PyInstaller 打包后的环境
 # ---------------------------------------------------------------------------
 def get_resource_path(relative_path: str) -> str:
@@ -61,10 +122,18 @@ else:
 # ---------------------------------------------------------------------------
 # aizhibo_service 是独立项目（非包结构，main.py 在项目根目录）
 # 需将 aizhibo_service/ 目录本身加入 sys.path
-# 路径：/root/GitHub/aizhibo_service/
+# 路径：aizhibo_desktop/../aizhibo_service/
 SERVICE_DIR = BASE_DIR.parent / "aizhibo_service"
+# 打包后 aizhibo_service 的模块会被 PyInstaller 打包进 exe，
+# 此时 SERVICE_DIR 可能不存在，但只要 pathex 和 hiddenimports 配置正确，
+# import main (即 aizhibo_service/main.py) 就能正常工作
 if str(SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICE_DIR))
+
+print(f"[Main] BASE_DIR = {BASE_DIR}")
+print(f"[Main] SERVICE_DIR = {SERVICE_DIR} (exists: {SERVICE_DIR.exists()})")
+print(f"[Main] WEB_DIR = {WEB_DIR} (exists: {WEB_DIR.exists()})")
+print(f"[Main] sys.path[0] = {sys.path[0] if sys.path else 'EMPTY'}")
 
 # ---------------------------------------------------------------------------
 # 全局状态
@@ -282,5 +351,27 @@ def main():
     cleanup_and_exit()
 
 
+def _global_except_hook(exctype, value, tb):
+    """全局异常处理：确保未捕获的异常写入日志"""
+    import traceback
+    print("[FATAL] 未捕获的异常：", file=sys.stderr)
+    traceback.print_exception(exctype, value, tb, file=sys.stderr)
+    # 如果是打包后的环境，暂停一下让用户看到错误信息
+    if getattr(sys, "frozen", False):
+        import time
+        time.sleep(10)
+
+
 if __name__ == "__main__":
-    main()
+    # 设置全局异常处理
+    sys.excepthook = _global_except_hook
+    try:
+        main()
+    except Exception as e:
+        import traceback
+        print(f"[FATAL] main() 启动失败：{e}", file=sys.stderr)
+        traceback.print_exc(file=sys.stderr)
+        if getattr(sys, "frozen", False):
+            import time
+            time.sleep(10)
+        sys.exit(1)

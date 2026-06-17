@@ -5,13 +5,15 @@
 用法：
   pyinstaller aizhibo_desktop.spec
 
-输出：
-  dist/爱直播.exe   （单文件，包含所有依赖）
-  build/               （临时构建文件，可删除）
+输出（文件夹模式）：
+  dist/爱直播/爱直播.exe   （包含所有依赖的文件夹）
+  build/                   （临时构建文件，可删除）
+
+诊断：
+  如果双击 exe 没反应，查看 dist/爱直播/logs/ 下的日志文件
 """
 
 from PyInstaller.building.build_main import Analysis, PYZ, EXE, COLLECT
-from PyInstaller.building.datastruct import TOC
 import sys
 import os
 
@@ -20,14 +22,14 @@ import os
 # ---------------------------------------------------------------------------
 basedir = os.path.abspath(SPECPATH)   # aizhibo_desktop/ 目录
 web_dir = os.path.join(basedir, "web")          # 前端静态文件
-data_dir = os.path.join(basedir, "data")         # 数据目录（构建时不打包，运行时创建）
 # aizhibo_service/ 是独立项目，位于 aizhibo_desktop/ 的同级目录
 aizhibo_svc_dir = os.path.abspath(os.path.join(basedir, "..", "aizhibo_service"))
 
 # PyInstaller pathex：必须包含 aizhibo_service/ 的绝对路径
-# 否则 PyInstaller 静态分析时找不到 aizhibo_service 中的模块
+# 这样 PyInstaller 静态分析时才能找到 aizhibo_service 中的模块
 pathex_paths = [basedir, aizhibo_svc_dir]
 print(f"[spec] pathex = {pathex_paths}")
+print(f"[spec] aizhibo_svc_dir exists: {os.path.exists(aizhibo_svc_dir)}")
 
 # ---------------------------------------------------------------------------
 # 数据文件（打包进 exe）
@@ -35,7 +37,7 @@ print(f"[spec] pathex = {pathex_paths}")
 # ---------------------------------------------------------------------------
 datas = []
 
-# 前端 web/ 目录（前端构建产物）
+# ---- 前端 web/ 目录（前端构建产物）----
 if os.path.exists(web_dir):
     for root, dirs, files in os.walk(web_dir):
         for f in files:
@@ -47,87 +49,125 @@ if os.path.exists(web_dir):
 else:
     print(f"[spec] 警告：web/ 目录不存在：{web_dir}")
 
-# config.json（如果存在，打包默认配置）
+# ---- config.json（默认配置）----
 config_file = os.path.join(basedir, "config.json")
 if os.path.exists(config_file):
     datas.append((config_file, "."))
     print("[spec] 已添加 config.json")
 
+# ---- aizhibo_service/ 的 .py 文件作为数据文件打包 ----
+# 因为 aizhibo_service 不是 Python 包（无 __init__.py），
+# 其模块在运行时需要通过 sys.path 直接 import。
+# 我们将 aizhibo_service/ 目录下的所有 .py 文件作为数据文件
+# 打包到 exe 的 aizhibo_service/ 子目录下，
+# 并通过 runtime_hook 将其加入 sys.path
+if os.path.exists(aizhibo_svc_dir):
+    svc_py_count = 0
+    for root, dirs, files in os.walk(aizhibo_svc_dir):
+        # 跳过 __pycache__、.git 等
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+        for f in files:
+            if f.endswith(".py") or f.endswith(".yaml") or f.endswith(".yml") or f.endswith(".json"):
+                full = os.path.join(root, f)
+                rel = os.path.relpath(full, aizhibo_svc_dir)
+                # 打包到 aizhibo_service/ 子目录
+                datas.append((full, os.path.join("aizhibo_service", os.path.dirname(rel))))
+                svc_py_count += 1
+    print(f"[spec] 已添加 aizhibo_service/ 目录，共 {svc_py_count} 个文件")
+else:
+    print(f"[spec] 警告：aizhibo_service/ 目录不存在：{aizhibo_svc_dir}")
+
+# ---------------------------------------------------------------------------
+# Runtime Hook：在打包后的 exe 运行时，将 aizhibo_service/ 加入 sys.path
+# ---------------------------------------------------------------------------
+runtime_hook = os.path.join(basedir, "_pyinstaller_hook.py")
+runtime_hook_content = '''
+# -*- coding: utf-8 -*-
+"""PyInstaller runtime hook：将 aizhibo_service/ 加入 sys.path"""
+import sys
+import os
+
+# 如果是打包后的环境，将 aizhibo_service/ 目录加入 sys.path
+if hasattr(sys, '_MEIPASS'):
+    svc_path = os.path.join(sys._MEIPASS, 'aizhibo_service')
+else:
+    # 开发环境或文件夹模式：使用 exe 同级目录的 aizhibo_service/
+    svc_path = os.path.join(os.path.dirname(sys.executable), 'aizhibo_service')
+
+if os.path.exists(svc_path):
+    if svc_path not in sys.path:
+        sys.path.insert(0, svc_path)
+        print(f"[runtime_hook] 已添加 aizhibo_service 路径：{svc_path}")
+else:
+    print(f"[runtime_hook] 警告：aizhibo_service 路径不存在：{svc_path}")
+'''
+
+# 写入临时 hook 文件（让 PyInstaller 将其编译进 exe）
+with open(runtime_hook, "w", encoding="utf-8") as f:
+    f.write(runtime_hook_content)
+print(f"[spec] 已生成 runtime hook：{runtime_hook}")
+
 # ---------------------------------------------------------------------------
 # 隐藏导入（PyInstaller 无法自动分析的模块）
 # ---------------------------------------------------------------------------
 hiddenimports = [
-    # FastAPI / Uvicorn
+    # ---- FastAPI / Uvicorn ----
     "uvicorn",
     "uvicorn.lifespan",
     "uvicorn.protocols",
     "uvicorn.protocols.http",
     "uvicorn.protocols.websockets",
     "uvicorn.workers",
+    "uvicorn.main",
     "fastapi",
     "fastapi.routing",
     "fastapi.dependencies",
+    "fastapi.applications",
     "starlette",
     "starlette.routing",
-    # Pydantic
+    "starlette.applications",
+    "starlette.responses",
+    "starlette.staticfiles",
+    # ---- Pydantic ----
     "pydantic",
     "pydantic_settings",
-    # SQLAlchemy
+    # ---- SQLAlchemy ----
     "sqlalchemy",
     "sqlalchemy.engine",
     "sqlalchemy.orm",
     "pymysql",
-    # Loguru
+    # ---- Loguru ----
     "loguru",
-    # HTTPX
+    # ---- HTTPX ----
     "httpx",
-    # JWT
+    "httpx._transports.asgi",
+    # ---- JWT ----
     "jose",
+    "jose.jwt",
     "python_jose",
     "python_jose.jwt",
-    # mitmproxy（可选，不需要可以注释掉以减小体积）
-    # "mitmproxy",
-    # "mitmproxy.tools.main",
-    # "mitmproxy.controller",
-    # "mitmproxy.options",
-    # "mitmproxy.proxy.server",
-    # Playwright（可选）
-    # "playwright",
-    # "playwright.async_api",
-    # pywebview
+    # ---- pywebview ----
     "webview",
     "webview.platforms",
     "webview.platforms.winforms",
     "webview.platforms.win32",
     "webview.js",
     "webview.js.css",
-    # pystray（系统托盘）
+    # ---- pystray（系统托盘）----
     "pystray",
     "pystray._util",
     "pystray._base",
-    # Pillow（托盘图标）
+    "pystray._win32",
+    # ---- Pillow（托盘图标）----
     "PIL",
     "PIL.Image",
     "PIL.ImageDraw",
     "PIL.ImageFont",
-    # aizhibo_service 内部模块（独立项目，位于 basedir/../aizhibo_service/）
-    # 注意：aizhibo_service/ 不是 Python 包（无 __init__.py），
-    # 其根目录下的 .py 文件需作为顶层模块单独列出
-    "aizhibo_service.main",
-    "aizhibo_service.config",
-    "aizhibo_service.database",
-    "aizhibo_service.proxy_manager",
-    "aizhibo_service.recorder",
-    "aizhibo_service.sniffer",
-    "aizhibo_service.analysis_service",
-    "aizhibo_service.asr_service",
-    "aizhibo_service.analyzer_adapter",
-    "aizhibo_service.wechat_finder",
-    "aizhibo_service.wechat_api",
-    "aizhibo_service.wechat_crypto",
-    "aizhibo_service.config_api",
-    # aizhibo_service/ 根目录下的模块（非包，直接作为顶层模块）
-    "main",
+    # ---- aizhibo_service 内部模块 ----
+    # aizhibo_service 的模块会被作为顶层模块 import
+    # （因为其 __init__.py 不存在，main.py 中用 import config 等方式）
+    # 这些模块会被 PyInstaller 通过 pathex + runtime_hook 找到
+    # 这里列出以确保它们被编译进 exe
     "config",
     "database",
     "proxy_manager",
@@ -153,11 +193,12 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[runtime_hook],        # 使用自定义 runtime hook
     excludes=[
         # 排除不需要的模块以减小体积
         "pytest",
         "testing",
+        "unittest",
     ],
     noarchive=False,
     optimize=0,
@@ -190,7 +231,9 @@ exe = EXE(
     # icon=os.path.join(basedir, "icon.ico"),  # 可选：程序图标
 )
 
-# 单文件夹模式（推荐，启动更快）
+# ---------------------------------------------------------------------------
+# COLLECT（单文件夹模式，推荐，启动更快）
+# ---------------------------------------------------------------------------
 coll = COLLECT(
     exe,
     a.binaries,

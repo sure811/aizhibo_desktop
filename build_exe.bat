@@ -23,10 +23,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [1/5] 检查 Python ... OK
+echo [1/6] 检查 Python ... OK
 
 REM ---- 安装依赖 ----
-echo [2/5] 安装 Python 依赖包...
+echo [2/6] 安装 Python 依赖包...
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 if errorlevel 1 (
@@ -35,7 +35,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [3/5] 检查前端 web/ 目录...
+echo [3/6] 检查前端 web/ 目录...
 if not exist "%~dp0web\index.html" (
     echo [警告] web\index.html 不存在！
     echo 请先运行 build_frontend.bat 构建前端，或手动将前端产物放到 web/ 目录
@@ -48,7 +48,22 @@ if not exist "%~dp0web\index.html" (
     )
 )
 
-echo [4/5] 执行 PyInstaller 打包...
+REM ---- 清理旧的构建产物 ----
+echo [4/6] 清理旧的构建产物...
+if exist "%BUILD_DIR%" (
+    rmdir /s /q "%BUILD_DIR%"
+    echo   已删除 %BUILD_DIR%
+)
+if exist "%DIST_DIR%\%APP_NAME%" (
+    rmdir /s /q "%DIST_DIR%\%APP_NAME%"
+    echo   已删除 %DIST_DIR%\%APP_NAME%
+)
+if exist "%~dp0%APP_NAME%.spec.bak" (
+    del /q "%~dp0%APP_NAME%.spec.bak"
+)
+
+REM ---- 执行 PyInstaller 打包 ----
+echo [5/6] 执行 PyInstaller 打包...
 python -m PyInstaller aizhibo_desktop.spec --clean
 if errorlevel 1 (
     echo [错误] PyInstaller 打包失败
@@ -56,10 +71,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [5/5] 打包完成！
+echo [6/6] 打包完成！
 echo.
 echo 输出目录：%DIST_DIR%\%APP_NAME%\
 echo 主程序：%DIST_DIR%\%APP_NAME%\%APP_NAME%.exe
+echo.
+echo 如果双击 exe 没反应，请查看：
+echo   %DIST_DIR%\%APP_NAME%\logs\ 下的日志文件
 echo.
 echo ==========
 echo  打包成功！可以将 %APP_NAME% 文件夹分发给用户
