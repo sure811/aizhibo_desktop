@@ -5,6 +5,7 @@
   - FastAPI 后端在子线程中运行（端口 18000）
   - pywebview 创建原生桌面窗口，加载前端页面
   - 前端构建产物放在 web/ 目录下，由 FastAPI 静态服务提供
+  - 后端逻辑来自 aizhibo_service/local/ 模块
 
 运行方式：
   - 开发模式：python main.py --dev（加载 http://localhost:5173）
@@ -109,9 +110,8 @@ CONFIG_FILE = Path(get_resource_path("config.json"))
 
 # DATA_DIR：运行时数据目录
 # 开发模式：使用项目根目录下的 data/
-# 打包模式：使用用户目录（见 config.py 的 _default_base_dir）
+# 打包模式：使用用户目录（见 local/config.py 的 get_app_data_dir()）
 if getattr(sys, "frozen", False):
-    # 打包后由 config.py 的 _default_base_dir() 处理
     DATA_DIR = Path(get_resource_path("data"))
 else:
     DATA_DIR = BASE_DIR / "data"
@@ -120,13 +120,10 @@ else:
 # ---------------------------------------------------------------------------
 # 导入 FastAPI 应用（延迟导入，确保路径正确）
 # ---------------------------------------------------------------------------
-# aizhibo_service 是独立项目（非包结构，main.py 在项目根目录）
+# aizhibo_service 是独立项目（非包结构）
 # 需将 aizhibo_service/ 目录本身加入 sys.path
-# 路径：aizhibo_desktop/../aizhibo_service/
+# 新的后端逻辑来自 aizhibo_service/local/main.py
 SERVICE_DIR = BASE_DIR.parent / "aizhibo_service"
-# 打包后 aizhibo_service 的模块会被 PyInstaller 打包进 exe，
-# 此时 SERVICE_DIR 可能不存在，但只要 pathex 和 hiddenimports 配置正确，
-# import main (即 aizhibo_service/main.py) 就能正常工作
 if str(SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICE_DIR))
 
@@ -148,10 +145,10 @@ def start_fastapi(host: str = "127.0.0.1", port: int = 18000):
     """在子线程中启动 FastAPI 服务"""
     import uvicorn
     from fastapi.staticfiles import StaticFiles
-    # aizhibo_service/ 目录已在 sys.path 中，直接 import main
-    import main as service_main
+    # 导入本地服务应用（aizhibo_service/local/main.py）
+    from local.main import app as fastapi_app
     global fastapi_app
-    fastapi_app = service_main.app
+    fastapi_app = fastapi_app
 
     # 挂载前端静态文件（兼容开发/打包环境）
     web_dir_str = str(WEB_DIR)

@@ -35,5 +35,12 @@ python-jose[cryptography]>=3.3.0  # JWT 支持
 # ---- 微信视频号网页版（Playwright 模拟登录/搜索）----
 playwright>=1.40.0       # 视频号网页版登录 & 搜索
 
+# ---- WebSocket ----
+websockets>=12.0.0
+
+# ---- 微信第三方平台（可选）----
+# pycryptodome>=3.19.0   # AES 加解密（如需本地解密）
+# xmltodict>=0.13.0      # XML 解析
+
 # ---- 打包工具 ----
 pyinstaller>=6.0.0

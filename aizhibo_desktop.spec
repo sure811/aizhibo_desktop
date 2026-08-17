@@ -56,24 +56,26 @@ if os.path.exists(config_file):
     print("[spec] 已添加 config.json")
 
 # ---- aizhibo_service/ 的 .py 文件作为数据文件打包 ----
-# 因为 aizhibo_service 不是 Python 包（无 __init__.py），
-# 其模块在运行时需要通过 sys.path 直接 import。
-# 我们将 aizhibo_service/ 目录下的所有 .py 文件作为数据文件
-# 打包到 exe 的 aizhibo_service/ 子目录下，
-# 并通过 runtime_hook 将其加入 sys.path
+# 现在 aizhibo_service 是 Python 包（有 __init__.py），
+# 包含 cloud/ 和 local/ 两个子模块。
+# 我们将 aizhibo_service/ 整个目录打包到 exe 的 aizhibo_service/ 子目录下
 if os.path.exists(aizhibo_svc_dir):
     svc_py_count = 0
     for root, dirs, files in os.walk(aizhibo_svc_dir):
         # 跳过 __pycache__、.git 等
         dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
         for f in files:
-            if f.endswith(".py") or f.endswith(".yaml") or f.endswith(".yml") or f.endswith(".json"):
+            if (f.endswith(".py") or f.endswith(".yaml") or 
+                f.endswith(".yml") or f.endswith(".json") or
+                f == "__init__.py"):
                 full = os.path.join(root, f)
                 rel = os.path.relpath(full, aizhibo_svc_dir)
                 # 打包到 aizhibo_service/ 子目录
-                datas.append((full, os.path.join("aizhibo_service", os.path.dirname(rel))))
+                target_dir = os.path.join("aizhibo_service", os.path.dirname(rel)) if os.path.dirname(rel) else "aizhibo_service"
+                datas.append((full, target_dir))
                 svc_py_count += 1
     print(f"[spec] 已添加 aizhibo_service/ 目录，共 {svc_py_count} 个文件")
+    print(f"[spec] 包含 cloud/ 和 local/ 子模块")
 else:
     print(f"[spec] 警告：aizhibo_service/ 目录不存在：{aizhibo_svc_dir}")
 
@@ -83,7 +85,9 @@ else:
 runtime_hook = os.path.join(basedir, "_pyinstaller_hook.py")
 runtime_hook_content = '''
 # -*- coding: utf-8 -*-
-"""PyInstaller runtime hook：将 aizhibo_service/ 加入 sys.path"""
+"""PyInstaller runtime hook：将 aizhibo_service/ 加入 sys.path
+支持 cloud/ 和 local/ 子模块
+"""
 import sys
 import os
 
@@ -98,6 +102,13 @@ if os.path.exists(svc_path):
     if svc_path not in sys.path:
         sys.path.insert(0, svc_path)
         print(f"[runtime_hook] 已添加 aizhibo_service 路径：{svc_path}")
+    
+    # 同时添加 cloud/ 和 local/ 子目录到 sys.path（确保子模块可导入）
+    for sub_dir in ['cloud', 'local', 'cloud/api', 'cloud/ws', 'cloud/models', 'cloud/utils',
+                   'local/api', 'local/ws', 'local/recorder', 'local/danmaku', 'local/db', 'local/utils']:
+        full_path = os.path.join(svc_path, sub_dir)
+        if os.path.exists(full_path) and full_path not in sys.path:
+            sys.path.insert(0, full_path)
 else:
     print(f"[runtime_hook] 警告：aizhibo_service 路径不存在：{svc_path}")
 '''
@@ -146,6 +157,10 @@ hiddenimports = [
     "jose.jwt",
     "python_jose",
     "python_jose.jwt",
+    # ---- WebSocket (websockets 库) ----
+    "websockets",
+    "websockets.client",
+    "websockets.server",
     # ---- pywebview ----
     "webview",
     "webview.platforms",
@@ -163,11 +178,36 @@ hiddenimports = [
     "PIL.Image",
     "PIL.ImageDraw",
     "PIL.ImageFont",
-    # ---- aizhibo_service 内部模块 ----
-    # aizhibo_service 的模块会被作为顶层模块 import
-    # （因为其 __init__.py 不存在，main.py 中用 import config 等方式）
-    # 这些模块会被 PyInstaller 通过 pathex + runtime_hook 找到
-    # 这里列出以确保它们被编译进 exe
+    # ---- aizhibo_service 内部模块（云端 + 本地）----
+    # 云端模块（部署在 ECS，但客户端打包时也需包含）
+    "cloud",
+    "cloud.main",
+    "cloud.config",
+    "cloud.api",
+    "cloud.api.auth",
+    "cloud.api.wechat",
+    "cloud.api.webhook",
+    "cloud.ws",
+    "cloud.ws.manager",
+    "cloud.ws.server",
+    "cloud.ws.protocol",
+    # 本地模块（客户端核心）
+    "local",
+    "local.main",
+    "local.config",
+    "local.api",
+    "local.api.record",
+    "local.api.danmaku",
+    "local.api.analysis",
+    "local.api.session",
+    "local.recorder",
+    "local.recorder.ffmpeg",
+    "local.ws",
+    "local.ws.client",
+    "local.ws.protocol",
+    "local.db",
+    "local.db.sqlite_db",
+    # 保留原有模块（向后兼容）
     "config",
     "database",
     "proxy_manager",
